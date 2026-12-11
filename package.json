@@ -2,7 +2,7 @@
   "name": "telegram-deploy-bot",
   "version": "1.0.0",
   "type": "module",
-  "description": "Telegram bot that merges a chosen GitHub PR and deploys main to release",
+  "description": "Deploy bot: pick frontend or server, a PR, and dev, release or both",
   "scripts": {
     "test": "node --test"
   },

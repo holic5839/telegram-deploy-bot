@@ -3,8 +3,12 @@ import { createHandler } from "../lib/handler.js";
 import { readRawBody } from "../lib/http.js";
 import { formatNotifyMessage } from "../lib/messages.js";
 import { verifyGithubSignature } from "../lib/security.js";
+import { DEV_BRANCH, RELEASE_BRANCH } from "../lib/choices.js";
 
-// GitHub Actions workflow_run 완료 알림을 텔레그램으로 보내요 (release 브랜치만).
+const NOTIFY_BRANCHES = new Set([DEV_BRANCH, RELEASE_BRANCH]);
+
+// GitHub Actions workflow_run 완료 알림을 텔레그램으로 보내요 (dev, release 브랜치).
+// 프론트와 서버 저장소 모두 같은 주소와 WEBHOOK_SECRET으로 Webhook을 걸면 돼요.
 export default createHandler("notify", {
   methods: ["POST"],
   async handle(req, res, { tag }) {
@@ -39,9 +43,9 @@ export default createHandler("notify", {
     }
 
     const branch = run?.head_branch;
-    if (branch !== "release") {
+    if (!NOTIFY_BRANCHES.has(branch)) {
       console.log(`${tag} Ignoring branch: ${branch}`);
-      return res.status(200).json({ ok: true, message: "Not release branch" });
+      return res.status(200).json({ ok: true, message: "Not a deploy branch" });
     }
 
     const details = {
@@ -49,8 +53,9 @@ export default createHandler("notify", {
       workflowName: run?.name || "Unknown Workflow",
       branch,
       runUrl: run?.html_url,
+      repo: payload.repository?.full_name,
     };
-    console.log(`${tag} release 배포 완료 - conclusion=${details.conclusion}, workflow=${details.workflowName}`);
+    console.log(`${tag} ${branch} 배포 완료 - conclusion=${details.conclusion}, workflow=${details.workflowName}`);
 
     const text = formatNotifyMessage(details);
     await Promise.all(
