@@ -41,6 +41,23 @@ CI가 실패했거나 아직 돌고 있으면 머지하지 않아요. `main`이 
 
 텔레그램이 보낸 요청만 받도록 `X-Telegram-Bot-Api-Secret-Token` 헤더를 확인해요. 봇은 `GET /api/telegram`(상태 확인)이 처음 불릴 때 텔레그램에 등록된 Webhook 주소는 그대로 두고 `secret_token`만 붙여 다시 등록해요. 그래서 따로 설정할 건 없어요.
 
+## 구조
+
+```
+api/          Vercel 함수 (엔드포인트마다 한 파일, 얇게 유지)
+lib/
+  handler.js     공통 뼈대: 요청 로그, 메서드 확인, 오류 처리
+  clients.js     요청마다 설정과 GitHub/텔레그램 클라이언트 생성
+  config.js      환경 변수 읽기
+  security.js    비밀값 비교, GitHub 서명, 텔레그램 secret_token
+  github.js      GitHub API와 CI 상태 판단
+  telegram.js    텔레그램 API와 Webhook secret 등록
+  deploy-flow.js PR 머지 → main → release 흐름
+  messages.js    사용자에게 보이는 문구와 버튼
+  http.js        요청 원문 읽기
+test/         node --test 테스트
+```
+
 ## 개발
 
 ```bash
