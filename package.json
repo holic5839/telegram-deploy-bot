@@ -2,10 +2,9 @@
   "name": "telegram-deploy-bot",
   "version": "1.0.0",
   "type": "module",
-  "description": "",
-  "main": "index.js",
+  "description": "Telegram bot that merges a chosen GitHub PR and deploys main to release",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test"
   },
   "repository": {
     "type": "git",
@@ -20,5 +19,8 @@
   "homepage": "https://github.com/holic5839/telegram-deploy-bot#readme",
   "dependencies": {
     "axios": "^1.10.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
