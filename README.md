@@ -36,10 +36,11 @@ CI가 실패했거나 아직 돌고 있으면 머지하지 않아요. `main`이 
 | `WEBHOOK_SECRET` | GitHub Webhook 서명 비밀값 |
 | `CI_LOG_URL` | (선택) 완료 메시지에 붙일 CI 로그 링크 |
 | `TELEGRAM_WEBHOOK_SECRET` | (선택) 텔레그램 Webhook secret_token. 없으면 봇 토큰에서 만든 값을 써요 |
+| `TELEGRAM_WEBHOOK_URL` | (선택) 웹훅이 비어 있을 때 등록할 주소. 없으면 Vercel 프로덕션 도메인의 `/api/telegram`을 써요 |
 
 ## 텔레그램 Webhook 비밀값
 
-텔레그램이 보낸 요청만 받도록 `X-Telegram-Bot-Api-Secret-Token` 헤더를 확인해요. 봇은 `GET /api/telegram`(상태 확인)이 처음 불릴 때 텔레그램에 등록된 Webhook 주소는 그대로 두고 `secret_token`만 붙여 다시 등록해요. 그래서 따로 설정할 건 없어요.
+텔레그램이 보낸 요청만 받도록 `X-Telegram-Bot-Api-Secret-Token` 헤더를 확인해요. 봇은 `GET /api/telegram`(상태 확인)이 처음 불릴 때 텔레그램에 등록된 Webhook 주소는 그대로 두고 `secret_token`만 붙여 다시 등록해요. Webhook이 비어 있으면 프로덕션 배포에서만 프로덕션 도메인의 `/api/telegram`으로 새로 등록해요. 프리뷰 배포는 등록하지 않아요. 그래서 따로 설정할 건 없어요.
 
 ## 구조
 
