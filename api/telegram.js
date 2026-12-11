@@ -1,17 +1,20 @@
 import { getContext } from "../lib/clients.js";
 import { deployPullRequest } from "../lib/deploy-flow.js";
 import { createHandler } from "../lib/handler.js";
+import { MODES } from "../lib/choices.js";
 import {
   MESSAGES,
+  buildModeKeyboard,
   buildPrKeyboard,
+  buildTargetKeyboard,
   formatTelegramResult,
-  parsePrCallback,
+  parseCallback,
   progressMessage,
 } from "../lib/messages.js";
 import { isValidTelegramRequest } from "../lib/security.js";
 import { ensureWebhookSecret } from "../lib/telegram.js";
 
-// 텔레그램 봇 Webhook. /deploy 명령과 PR 선택 버튼을 처리해요.
+// 텔레그램 봇 Webhook. /deploy 명령과 저장소 → PR → 배포 대상 버튼을 처리해요.
 export default createHandler("telegram", {
   methods: ["GET", "POST"],
   async handle(req, res) {
@@ -19,7 +22,10 @@ export default createHandler("telegram", {
 
     // 상태 확인용. 텔레그램에 secret_token이 등록돼 있도록 함께 맞춰요.
     if (req.method === "GET") {
-      await ensureWebhookSecret(ctx.config, { telegram: ctx.telegram });
+      await Promise.all([
+        ensureWebhookSecret(ctx.config, { telegram: ctx.telegram }),
+        logRepoAccess(ctx),
+      ]);
       return res.status(200).json({
         status: "OK",
         message: "Telegram Deploy Bot is running",
@@ -47,13 +53,24 @@ export default createHandler("telegram", {
   },
 });
 
+// 상태 확인 때 저장소마다 토큰으로 읽을 수 있는지 로그에만 남겨요 (응답에는 넣지 않아요).
+async function logRepoAccess({ config, githubFor }) {
+  await Promise.all(
+    Object.values(config.targets).map(async (t) => {
+      const gh = githubFor(t.key);
+      const ok = gh ? await gh.canAccessRepo() : false;
+      console.log(`[HEALTH] ${t.key} repo ${t.repo ? "configured" : "missing"}, access=${ok}`);
+    }),
+  );
+}
+
 function updateType(update) {
   if (update.callback_query) return "callback_query";
   if (update.message) return "message";
   return "other";
 }
 
-async function handleDeployCommand(message, { config, github, telegram }) {
+async function handleDeployCommand(message, { config, telegram }) {
   const chatId = message.chat.id;
 
   if (!config.allowedUserIds.includes(chatId)) {
@@ -62,22 +79,12 @@ async function handleDeployCommand(message, { config, github, telegram }) {
     return;
   }
 
-  try {
-    const prs = await github.listOpenPullRequests();
-    if (prs.length === 0) {
-      await telegram.sendMessage(chatId, MESSAGES.noOpenPrs);
-      return;
-    }
-    await telegram.sendMessage(chatId, MESSAGES.choosePr, {
-      reply_markup: buildPrKeyboard(prs),
-    });
-  } catch (error) {
-    console.error(`[WORKFLOW] Error fetching PRs:`, error.message);
-    await telegram.sendMessage(chatId, MESSAGES.prListFailed);
-  }
+  await telegram.sendMessage(chatId, MESSAGES.chooseTarget, {
+    reply_markup: buildTargetKeyboard(config.targets),
+  });
 }
 
-async function handleCallback(callback, { config, github, telegram }) {
+async function handleCallback(callback, { config, githubFor, telegram }) {
   const chatId = callback.message?.chat?.id ?? callback.from?.id;
 
   if (!config.allowedUserIds.includes(chatId)) {
@@ -86,19 +93,60 @@ async function handleCallback(callback, { config, github, telegram }) {
     return;
   }
 
-  const prNumber = parsePrCallback(callback.data);
-  if (!prNumber) {
-    console.log(`[WORKFLOW] Unknown callback data`);
+  const choice = parseCallback(callback.data);
+  const target = choice && config.targets[choice.target];
+  if (!choice || !target?.repo) {
+    console.log(`[WORKFLOW] Unknown or unconfigured callback data`);
+    await telegram.answerCallbackQuery(callback.id, choice ? MESSAGES.unknownTarget : undefined);
+    return;
+  }
+  const github = githubFor(choice.target);
+
+  // 1) 저장소를 골랐으면 그 저장소의 PR 목록
+  if (choice.step === "target") {
     await telegram.answerCallbackQuery(callback.id);
+    try {
+      const prs = await github.listOpenPullRequests();
+      if (prs.length === 0) {
+        await telegram.sendMessage(chatId, `[${target.label}] ${MESSAGES.noOpenPrs}`);
+        return;
+      }
+      await telegram.sendMessage(chatId, `[${target.label}] ${MESSAGES.choosePr}`, {
+        reply_markup: buildPrKeyboard(prs, choice.target),
+      });
+    } catch (error) {
+      console.error(`[WORKFLOW] Error fetching PRs (${choice.target}):`, error.message);
+      await telegram.sendMessage(chatId, MESSAGES.prListFailed);
+    }
     return;
   }
 
+  // 2) PR을 골랐으면 배포 대상(dev/release/둘 다)
+  if (choice.step === "pr") {
+    await telegram.answerCallbackQuery(callback.id);
+    await telegram.sendMessage(
+      chatId,
+      `[${target.label}] PR #${choice.prNumber}\n${MESSAGES.chooseMode}`,
+      { reply_markup: buildModeKeyboard(choice.target, choice.prNumber) },
+    );
+    return;
+  }
+
+  // 3) 배포 대상까지 골랐으면 실행
+  const { prNumber, mode } = choice;
   // 버튼 로딩 표시를 바로 멈춰요.
-  await telegram.answerCallbackQuery(callback.id, `PR #${prNumber} 처리를 시작합니다`);
+  await telegram.answerCallbackQuery(
+    callback.id,
+    `[${target.label}] PR #${prNumber} → ${MODES[mode].label} 시작합니다`,
+  );
 
   const result = await deployPullRequest(github, prNumber, {
-    onProgress: (stage) => telegram.sendMessage(chatId, progressMessage[stage](prNumber)),
+    mode,
+    onProgress: (stage, info) => telegram.sendMessage(chatId, progressMessage(stage, info)),
   });
 
-  await telegram.sendMessage(chatId, formatTelegramResult(prNumber, result, config));
+  await telegram.sendMessage(
+    chatId,
+    formatTelegramResult(prNumber, result, { ...config, targetLabel: target.label }),
+  );
 }

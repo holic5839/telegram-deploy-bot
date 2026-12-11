@@ -75,3 +75,17 @@ test("notify with a bad signature gets 401, not 500", async () => {
   const res = await call("notify", req);
   assert.equal(res.statusCode, 401);
 });
+
+test("deploy and prs reject unknown target or mode with 400", async () => {
+  process.env.GITHUB_REPO = "acme/web";
+  const headers = { "x-trigger-secret": "trigger-secret" };
+  assert.equal(
+    (await call("deploy", { method: "POST", headers, body: { pr_number: 1, target: "db" } })).statusCode,
+    400,
+  );
+  assert.equal(
+    (await call("deploy", { method: "POST", headers, body: { pr_number: 1, mode: "staging" } })).statusCode,
+    400,
+  );
+  assert.equal((await call("prs", { method: "GET", headers, query: { target: "x" } })).statusCode, 400);
+});
